@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-xWLlKHfilnSDajzLdBXkrY1l/QRreq7CsL0pVHpaT3E='; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-T5iD2+ownUGRbOLN0AELlj6lZmbKlYLggWSeMJ1xSbI='; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#eef1fb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#10142b" media="(prefers-color-scheme: dark)">
 <title>英語・漢字クイズ</title>
@@ -636,7 +636,8 @@ dialog::backdrop{background:#10142bad}
   const library = TQ.library(engines);
   let engine, level;
   const app = document.getElementById('app');
-  const NAMES = { 単語: '単語（全部）', 基本: '基本', 中心: '中心', 熟語: '熟語' };
+  /* 画面に出す名前。左の値（中心 など）は記録と書き出しに入っているので変えない */
+  const NAMES = { 単語: '単語（全部）', 基本: '基本', 中心: '標準', 熟語: '熟語' };
 
 
   /* 5級だけ、難しい漢字をかなで見せる。データと四択の判定は漢字のまま。長い言葉が先 */
