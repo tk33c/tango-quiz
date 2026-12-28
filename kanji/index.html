@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-wDi3fKNBWHUeN6bmHvi1zp17INhu/Ck7MEmdhjoQKaw='; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-IBr7JhPIScWU4MN7AMO1G4p3rMOYu+o6CF3C9/OX+Kw='; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#eef1fb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#10142b" media="(prefers-color-scheme: dark)">
 <title>英語・漢字クイズ</title>
@@ -91,6 +91,21 @@ button.danger{background:var(--ngbg);color:var(--ng)}
 .subjects{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--soft);border-radius:20px;padding:5px;margin:0 0 14px}
 .subjects button{background:none}
 .subjects button[aria-current]{background:var(--accent);color:var(--on)}
+.medals{display:flex;justify-content:center;gap:10px;margin-top:6px}
+.medals button{padding:4px 12px;background:none;min-width:48px}
+svg.medal{display:block;margin:0 auto}
+svg.shadow{opacity:.5}
+.award svg{margin:4px auto 10px}
+.gleam{opacity:0}
+dialog.award{margin:auto;width:min(90vw,390px);text-align:center;color:var(--ink);border:3px solid #d59a39}
+dialog::backdrop{background:#10142bad}
+@media(prefers-reduced-motion:no-preference){
+.won .gleam{animation:gleam 1s ease-in-out .25s 1}
+@keyframes gleam{0%{transform:translateX(-80px);opacity:1}99%{transform:translateX(80px);opacity:1}100%{transform:translateX(80px);opacity:0}}
+}
+.mk[aria-pressed=true]{color:var(--mark);box-shadow:inset 0 0 0 2px var(--markbg)}
+.row .mk{margin-top:8px}
+.fb .mk{margin-top:14px;width:100%}
 </style>
 </head>
 <body>
@@ -104,6 +119,8 @@ button.danger{background:var(--ngbg);color:var(--ng)}
   const LEVELS = ['4級', '3級', '準2級', '2級'];
   const KINDS = ['読み', '書き'];
   const SIZE = 10;
+  /* 金メダルの条件。最近の何問で、何%以上か。数を変える時はここだけ */
+  const goal = { window: 100, accuracy: 90 };
 
   function shuffle(a, rnd = Math.random) {
     a = a.slice();
@@ -147,6 +164,63 @@ button.danger{background:var(--ngbg);color:var(--ng)}
     r.miss = !ok; /* 正解したら復習から外れる */
     s.q[id] = r;
   }
+  /* ブックマーク・最近の正誤・メダル。今までの記録（KEY）には足さず、別の名前（…:extra）に置く。
+     前の版の画面が開いたままでも、消されたり書き換えられたりしない */
+  const freshExtra = () => ({ v: 1, marks: [], recent: {}, medals: {} });
+  const okDay = (d) => { const t = typeof d === 'string' ? new Date(d) : NaN; return !isNaN(t) && t.toISOString().slice(0, 10) === d; };
+  function cleanExtra(raw) {
+    const e = freshExtra();
+    let x;
+    try { x = JSON.parse(raw); } catch { return e; }
+    if (!x || typeof x !== 'object') return e;
+    const had = new Set();
+    if (Array.isArray(x.marks)) for (const m of x.marks) {
+      if (!m || typeof m.id !== 'string' || had.has(m.id) || !Number.isFinite(m.at)) continue;
+      had.add(m.id); e.marks.push({ id: m.id, at: m.at });
+    }
+    for (const l of LEVELS) {
+      const r = x.recent && x.recent[l], d = x.medals && x.medals[l];
+      if (Array.isArray(r) && r.length && r.every((v) => typeof v === 'boolean')) e.recent[l] = r.slice(-goal.window);
+      if (Array.isArray(d) && d.length && d.length <= 3 && d.every(okDay)) e.medals[l] = d.slice();
+    }
+    return e;
+  }
+  const isMarked = (e, id) => e.marks.some((m) => m.id === id);
+  function toggleMark(e, id, now) {
+    if (isMarked(e, id)) e.marks = e.marks.filter((m) => m.id !== id); else e.marks.push({ id, at: now });
+  }
+  /* その級の読み・書きの両方。新しい順 */
+  function marked(items, e, level) {
+    const by = new Map(items.filter((x) => x.level === level).map((x) => [x.id, x]));
+    return e.marks.slice().sort((a, b) => b.at - a.at).map((m) => by.get(m.id)).filter(Boolean);
+  }
+  const pickMarked = (items, e, level, rnd = Math.random) => shuffle(marked(items, e, level), rnd).slice(0, SIZE);
+  /* 級ごとに、読みと書きを合わせて見る */
+  function status(items, s, e, level) {
+    const list = items.filter((x) => x.level === level), all = list.length, recent = e.recent[level] || [];
+    const done = list.filter((x) => stat(s, x.id).c).length, seen = list.filter((x) => stat(s, x.id).c || stat(s, x.id).w).length;
+    const accuracy = 100 * recent.filter(Boolean).length / goal.window;
+    const silver = all > 0 && done === all;
+    return { all, done, seen, accuracy, n: recent.length, rank: silver && recent.length === goal.window && accuracy >= goal.accuracy ? 3 : silver ? 2 : all > 0 && seen === all ? 1 : 0 };
+  }
+  /* 条件がそろった分のメダルを付ける。付けたら、いちばん上の番号（1銅 2銀 3金）を返す */
+  function award(items, s, e, level, time) {
+    const rank = status(items, s, e, level).rank, had = e.medals[level] || [];
+    if (rank <= had.length) return 0;
+    const day = new Date(time - new Date(time).getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    e.medals[level] = [...had, ...Array(rank - had.length).fill(day)];
+    return rank;
+  }
+  function answer(items, s, e, x, ok, review, time) {
+    mark(s, x.id, ok);
+    if (!review) e.recent[x.level] = [...(e.recent[x.level] || []), ok].slice(-goal.window);
+    return award(items, s, e, x.level, time);
+  }
+  function reset(items, s, e, level) {
+    for (const q of items) if (q.level === level) delete s.q[q.id];
+    e.marks = e.marks.filter((m) => !m.id.startsWith(level + '/'));
+    delete e.recent[level]; delete e.medals[level];
+  }
   function totals(items, s, level, kind) {
     const list = inRange(items, level, kind);
     const t = { all: list.length, done: 0, c: 0, w: 0, miss: 0 };
@@ -156,7 +230,90 @@ button.danger{background:var(--ngbg);color:var(--ng)}
     }
     return t;
   }
-  root.KQ = { KEY, LEVELS, KINDS, SIZE, shuffle, fresh, clean, stat, inRange, pick, missed, pickMissed, mark, totals };
+  root.KQ = { KEY, LEVELS, KINDS, SIZE, shuffle, fresh, clean, stat, inRange, pick, missed, pickMissed, mark, totals, goal, freshExtra, cleanExtra, isMarked, toggleMark, marked, pickMarked, status, award, answer, reset };
+})(typeof window === 'undefined' ? globalThis : window);
+/* メダルの絵。英語と漢字で同じ物を使う（元は work/統合/src/medal.js）。SVG だけで描き、外の画像・字体は使わない。
+   銅＝星、銀＝星と月桂樹、金＝王冠と月桂樹と光。高さ80px未満は、模様を太くして帯を短く切る */
+(function (root) {
+  'use strict';
+  const M = [
+    { hi: '#ffe9d2', light: '#eab080', mid: '#bd743c', dark: '#7e431c', deep: '#48210a', r1: '#b3262f', r2: '#7c1119', st: '#f6dfc0' },
+    { hi: '#ffffff', light: '#e3e9f0', mid: '#a8b4c2', dark: '#667485', deep: '#333e4c', r1: '#2f62b8', r2: '#17387a', st: '#eef4ff' },
+    { hi: '#fffbd8', light: '#ffe07a', mid: '#e2a91f', dark: '#9c6607', deep: '#583500', r1: '#7a2fa0', r2: '#4a1467', st: '#ffe596' }];
+  const CX = 60, CY = 98, f = (n) => +n.toFixed(2);
+  const pt = (r, a, x = CX, y = CY) => [f(x + r * Math.cos(a * Math.PI / 180)), f(y + r * Math.sin(a * Math.PI / 180))];
+  const poly = (ps, fill, more = '') => `<path d="M${ps.map((p) => p.join(' ')).join('L')}Z" fill="${fill}" ${more}/>`;
+  const ring = (r, fill, more = '') => `<circle cx="${CX}" cy="${CY}" r="${r}" fill="${fill}" ${more}/>`;
+  /* 面が10枚の星。左上から光が当たる */
+  function star(R, m, y = CY) {
+    const out = [], tip = (i) => pt(i % 2 ? R * .42 : R, -90 + i * 36, CX, y), c = [CX, y];
+    const edge = Array.from({ length: 10 }, (_, i) => tip(i));
+    out.push(poly(edge.map(([a, b]) => [a + 1.1, b + 1.5]), m.deep, 'opacity=".55"'), poly(edge, m.dark, `stroke="${m.deep}" stroke-width="1.1" stroke-linejoin="round"`));
+    for (let i = 0; i < 10; i++) { const a = -90 + i * 36 + 18, lit = Math.cos((a + 125) * Math.PI / 180) * .55 + (i % 2 ? .45 : -.45); out.push(poly([tip(i), tip((i + 1) % 10), c], lit > .55 ? m.hi : lit > .05 ? m.light : lit > -.5 ? m.mid : m.dark)); }
+    return out.join('');
+  }
+  function laurel(R, m, small) {
+    const out = [], n = small ? 5 : 8, L = small ? 14 : 8.4, W = small ? 6 : 2.5;
+    for (const s of [-1, 1]) {
+      const at = (d) => (s > 0 ? 90 - d : 90 + d), a = pt(R, at(6)), b = pt(R, at(132));
+      out.push(`<path d="M${a.join(' ')}A${R} ${R} 0 0 ${s > 0 ? 0 : 1} ${b.join(' ')}" fill="none" stroke="${m.deep}" stroke-width="${small ? 2 : 1.3}" stroke-linecap="round"/>`);
+      for (let i = 0; i < n; i++) for (const side of small ? [0] : [-1, 1]) {
+        const d = 14 + i * (118 / (n - 1)) + (side > 0 ? 3 : 0), p = pt(R + side * 1.2, at(d)), turn = at(d) - s * 90 + side * s * 30;
+        out.push(`<g transform="translate(${p.join(' ')}) rotate(${f(turn)})"><path d="M0 0Q${L * .45} ${-W} ${L} 0Q${L * .45} ${W} 0 0Z" fill="${m.deep}" transform="translate(.5 .7)" opacity=".6"/><path d="M0 0Q${L * .45} ${-W} ${L} 0Z" fill="${s > 0 ? m.light : m.hi}"/><path d="M0 0Q${L * .45} ${W} ${L} 0Z" fill="${m.dark}"/></g>`);
+      }
+    }
+    return out.join('');
+  }
+  function rays(R, m) {
+    return Array.from({ length: 32 }, (_, i) => { const a = i * 11.25, r = i % 2 ? R * .84 : R; return poly([pt(5, a), pt(r, a - 3.2), pt(r + 1, a), pt(r, a + 3.2)], i % 2 ? m.light : m.hi, 'opacity=".62"'); }).join('');
+  }
+  function crown(m, id, small) {
+    const y = CY - 1, k = small ? 1.2 : 1, X = (x) => f(CX + x * k), Y = (v) => f(y + v * k);
+    const body = `M${X(-17)} ${Y(9)}L${X(-20)} ${Y(-8)}L${X(-10.5)} ${Y(-1)}L${X(0)} ${Y(-15)}L${X(10.5)} ${Y(-1)}L${X(20)} ${Y(-8)}L${X(17)} ${Y(9)}Z`;
+    const ball = (x, v, r) => `<circle cx="${X(x)}" cy="${Y(v)}" r="${f(r * k)}" fill="url(#${id}b)" stroke="${m.deep}" stroke-width=".8"/>`;
+    return `<path d="${body}" fill="${m.deep}" opacity=".5" transform="translate(1.2 1.8)"/><path d="${body}" fill="url(#${id}m)" stroke="${m.deep}" stroke-width="1.2" stroke-linejoin="round"/>` +
+      `<path d="M${X(0)} ${Y(-15)}L${X(10.5)} ${Y(-1)}L${X(8)} ${Y(9)}L${X(0)} ${Y(9)}ZM${X(20)} ${Y(-8)}L${X(17)} ${Y(9)}L${X(13)} ${Y(9)}Z" fill="${m.dark}" opacity=".45"/>` +
+      `<path d="M${X(-17.5)} ${Y(9)}H${X(17.5)}V${Y(15)}H${X(-17.5)}Z" fill="url(#${id}m)" stroke="${m.deep}" stroke-width="1.2" stroke-linejoin="round"/><path d="M${X(-16)} ${Y(10.4)}H${X(16)}" stroke="${m.hi}" stroke-width=".9"/>` +
+      ball(-20, -9.5, 2.3) + ball(0, -17, 2.8) + ball(20, -9.5, 2.3) + (small ? '' : [-10, 0, 10].map((x) => `<path d="M${X(x)} ${Y(10.2)}l1.9 1.9l-1.9 1.9l-1.9-1.9Z" fill="${m.r1}" stroke="${m.deep}" stroke-width=".5"/>`).join(''));
+  }
+  function motif(rank, m, id, small) {
+    if (rank === 1) return star(small ? 29 : 25, m);
+    if (rank === 2) return laurel(27, m, small) + star(small ? 20 : 17, m, CY - 1);
+    return rays(35, m) + laurel(27.5, m, small) + `<g transform="translate(${CX} ${CY}) scale(${small ? .95 : .82}) translate(${-CX} ${-CY})">${crown(m, id, small)}</g>`;
+  }
+  /* 帯。縫い目は、影の線と明るい線を少しずらして重ね、ふくらんで見せる */
+  function band(p, id, m, small, side) {
+    const [a, b, c, d] = p, mix = (u, v, t) => [f(u[0] + (v[0] - u[0]) * t), f(u[1] + (v[1] - u[1]) * t)];
+    const strip = (s, t, fill, more) => poly([mix(a, b, s), mix(a, b, t), mix(d, c, t), mix(d, c, s)], fill, more);
+    const seam = (t) => { const u = mix(a, b, t), v = mix(d, c, t); return `<path d="M${u.join(' ')}L${v.join(' ')}" stroke="${m.r2}" stroke-width="1.5" transform="translate(.4 .5)"/><path d="M${u.join(' ')}L${v.join(' ')}" stroke="${m.st}" stroke-width=".9" stroke-dasharray="2.5 1.7" stroke-linecap="round"/>`; };
+    return poly(p, `url(#${id}${side})`) + strip(.38, .62, m.st, 'opacity=".92"') + strip(.62, .66, '#000', 'opacity=".22"') + (small ? '' : seam(.1) + seam(.9)) + poly(p, `url(#${id}s)`);
+  }
+  function vRibbon(id, m, small) {
+    return band([[82, 2], [108, 2], [72, 54], [54, 46]], id, m, small, 'r') + `<path d="M50 38L66 46L60 56L46 47Z" fill="#000" opacity=".28"/>` + band([[12, 2], [38, 2], [66, 46], [48, 54]], id, m, small, 'l');
+  }
+  const loop = (id, m) => `<circle cx="60" cy="51" r="5.6" fill="none" stroke="${m.deep}" stroke-width="4.4"/><circle cx="60" cy="51" r="5.6" fill="none" stroke="url(#${id}e)" stroke-width="3"/>`;
+  /* 刻みのある厚いふち、磨いた輪、一段低い面 */
+  const draw = (rank, m, id, small) => vRibbon(id, m, small) + loop(id, m) + ring(46.4, m.deep) + ring(45.4, `url(#${id}e)`) + (small ? '' : Array.from({ length: 90 }, (_, i) => { const a = pt(43.4, i * 4), b = pt(45.4, i * 4); return `<path d="M${a.join(' ')}L${b.join(' ')}" stroke="${m.deep}" stroke-width=".75" opacity=".7"/>`; }).join('')) +
+      ring(43.2, m.deep) + ring(42.6, `url(#${id}e)`) + ring(41.2, 'none', `stroke="${m.hi}" stroke-width=".9" opacity=".85"`) + ring(37.4, m.deep) + ring(36.7, `url(#${id}i)`) + ring(35, `url(#${id}f)`) + `<path d="M${pt(33.5, 185).join(' ')}A33.5 33.5 0 0 1 ${pt(33.5, 285).join(' ')}A44 44 0 0 0 ${pt(33.5, 185).join(' ')}Z" fill="${m.hi}" opacity=".45"/>` + motif(rank, m, id, small);
+  let count = 0;
+  /* size は高さ。earned が false なら、色を抜いた平らな影。gleam は、取った時に1回だけ光が通る物を足す */
+  function icon(rank, size, earned = true, gleam = false) {
+    const id = 'medal' + (++count) + '-', small = size < 80;
+    const m = earned ? M[rank - 1] : { hi: '#a3a8b6', light: '#9a9fae', mid: '#9297a7', dark: '#858a9b', deep: '#73788a', r1: '#9297a7', r2: '#858a9b', st: '#a3a8b6' };
+    const stops = (list) => list.map(([o, c, a]) => `<stop offset="${o}" stop-color="${c}"${a === undefined ? '' : ` stop-opacity="${a}"`}/>`).join('');
+    const lin = (n, x2, y2, s) => `<linearGradient id="${id}${n}" x1="0" y1="0" x2="${x2}" y2="${y2}">${stops(s)}</linearGradient>`;
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    for (const [k, v] of Object.entries({ viewBox: small ? '10 24 100 124' : '8 0 104 148', width: Math.round(size * (small ? 100 / 124 : 104 / 148)), height: size, 'aria-hidden': 'true', class: earned ? 'medal' : 'medal shadow' })) svg.setAttribute(k, v);
+    svg.innerHTML = '<defs>' +
+      lin('e', 1, 1, [[0, m.hi], [.18, m.light], [.36, m.mid], [.48, m.hi], [.6, m.mid], [.8, m.dark], [.92, m.light], [1, m.dark]]) +
+      lin('i', 1, 1, [[0, m.deep], [.4, m.dark], [.7, m.light], [1, m.hi]]) + lin('m', 1, 1, [[0, m.hi], [.45, m.light], [1, m.mid]]) +
+      `<radialGradient id="${id}f" cx=".34" cy=".26" r=".95">${stops([[0, m.light], [.42, m.mid], [.8, m.dark], [1, m.deep]])}</radialGradient><radialGradient id="${id}b" cx=".35" cy=".3" r=".8">${stops([[0, m.hi], [.5, m.light], [1, m.dark]])}</radialGradient>` +
+      lin('l', 1, .3, [[0, m.r1], [.6, m.r1], [1, m.r2]]) + lin('r', 1, .3, [[0, m.r2], [.5, m.r1], [1, m.r1]]) + lin('s', .3, 1, [[0, '#fff', .28], [.3, '#fff', 0], [.7, '#000', 0], [1, '#000', .38]]) +
+      (gleam ? `<clipPath id="${id}c"><circle cx="${CX}" cy="${CY}" r="46"/></clipPath>` + lin('g', 1, 0, [[0, '#fff', 0], [.5, '#fff', .9], [1, '#fff', 0]]) : '') + '</defs>' + draw(rank, m, id, small) +
+      (gleam ? `<g clip-path="url(#${id}c)"><g class="gleam"><rect x="46" y="40" width="28" height="116" fill="url(#${id}g)" transform="rotate(22 60 98)"/></g></g>` : '');
+    return svg;
+  }
+  root.MEDAL = { icon };
 })(typeof window === 'undefined' ? globalThis : window);
 (function () {
   'use strict';
@@ -179,15 +336,20 @@ button.danger{background:var(--ngbg);color:var(--ng)}
 
   /* 記録。この端末の中だけ。置いたフォルダごとに分ける */
   const key = KQ.KEY + location.pathname.replace(/[^/]*$/, '');
-  let memory = KQ.fresh(), saved = true;
+  let memory = KQ.fresh(), extra = KQ.freshExtra(), saved = true;
   function read() {
-    if (saved) try { memory = KQ.clean(localStorage.getItem(key)); } catch { saved = false; }
+    if (saved) try { memory = KQ.clean(localStorage.getItem(key)); extra = KQ.cleanExtra(localStorage.getItem(key + ':extra')); } catch { saved = false; }
     return memory;
   }
   function change(f) {
     read();
-    f(memory);
-    try { localStorage.setItem(key, JSON.stringify(memory)); saved = true; } catch { saved = false; }
+    f(memory, extra);
+    try {
+      localStorage.setItem(key, JSON.stringify(memory));
+      const text = JSON.stringify(extra);
+      if (text !== JSON.stringify(KQ.freshExtra()) || localStorage.getItem(key + ':extra') !== null) localStorage.setItem(key + ':extra', text);
+      saved = true;
+    } catch { saved = false; }
   }
   const lost = () => (saved ? null : h('p', { class: 'card bad', role: 'status', text: '記録をこの端末に保存できていません。ページを閉じると、今回の分は消えます。' }));
 
@@ -268,15 +430,82 @@ button.danger{background:var(--ngbg);color:var(--ng)}
     } catch { /* 電波なしの準備ができないだけ。クイズは使える */ }
   }
 
+  /* ---- メダル。級ごとに、読みと書きを合わせて見る ---- */
+  const medals = ['銅', '銀', '金'];
+  const rules = ['読みと書きの全問に1回以上回答', '読みと書きの全問に1回以上正解', '銀の条件に加え、最近' + KQ.goal.window + '問（復習を除く）で' + KQ.goal.accuracy + '%以上正解。このクイズの中での目安です。'];
+  function medalDialog(level, rank, won = false, after) {
+    const date = extra.medals[level]?.[rank - 1];
+    const dialog = h('dialog', { class: 'card award' + (won ? ' won' : '') },
+      h('h2', { text: level + '　' + medals[rank - 1] + 'メダル' + (rank === 3 && date ? '・クリア' : '') }),
+      MEDAL.icon(rank, 150, !!date, won), h('p', { text: date ? '取得日 ' + date : '未取得' }),
+      h('p', { text: rules[rank - 1] }), btn(after ? '結果を見る' : '閉じる', () => dialog.close(), 'main wide'));
+    dialog.addEventListener('close', () => { dialog.remove(); if (after) after(); }, { once: true });
+    document.body.append(dialog);
+    dialog.showModal();
+  }
+  /* 今までの記録で、もう条件がそろっている級にメダルを付ける */
+  function grant() {
+    const won = [], time = Date.now();
+    for (const level of KQ.LEVELS) {
+      if (KQ.status(questions, memory, extra, level).rank <= (extra.medals[level] || []).length) continue;
+      let rank = 0;
+      change((s, e) => { rank = KQ.award(questions, s, e, level, time); });
+      if (rank) won.push([level, rank]);
+    }
+    return () => won.forEach(([level, rank]) => medalDialog(level, rank, true));
+  }
+  function goals(level) {
+    const p = KQ.status(questions, memory, extra, level), got = extra.medals[level] || [], rank = got.length, g = KQ.goal;
+    const next = rank === 0 ? '銅まであと' + (p.all - p.seen) + '問に回答' : rank === 3 ? '金メダル獲得・クリア' :
+      rank === 1 ? '銀まで　まだ正解していない問題 あと' + (p.all - p.done) :
+      '金まで　最近' + g.window + '問 ' + (p.n === g.window ? p.accuracy + '% → ' + g.accuracy + '%' : 'あと' + (g.window - p.n) + '問');
+    return h('div', { class: 'card', id: 'medals' }, h('h2', { text: level + 'のメダル' }),
+      h('div', { class: 'medals' }, ...medals.map((m, i) => h('button', { type: 'button', 'aria-label': level + ' ' + m + 'メダル（' + (got[i] ? '取得済み' : 'まだ') + '）',
+        on: () => medalDialog(level, i + 1) }, MEDAL.icon(i + 1, 50, !!got[i])))),
+      h('p', { class: 'en', text: next }),
+      h('p', { text: '正解した問題 ' + p.done + '/' + p.all + '（' + Math.floor(p.done * 100 / p.all) + '%）' }),
+      h('p', { text: '最近' + g.window + '問の正答率 ' + (p.n === g.window ? p.accuracy + '%' : p.n + '問回答済み') + '（目標' + g.accuracy + '%・復習を除く）' }));
+  }
+
+  /* ---- ブックマーク。問題ごと（読みと書きは別） ---- */
+  function markBtn(x, after) {
+    const b = h('button', { type: 'button', class: 'mk' });
+    const paint = () => { const on = KQ.isMarked(extra, x.id); b.textContent = on ? '★ 登録済み' : '☆ ブックマーク'; b.setAttribute('aria-pressed', String(on)); };
+    b.addEventListener('click', () => {
+      const was = KQ.isMarked(extra, x.id), now = Date.now();
+      change((s, e) => { if (KQ.isMarked(e, x.id) === was) KQ.toggleMark(e, x.id, now); });
+      paint(); if (after) after();
+    });
+    paint();
+    return b;
+  }
+  const row = (x, after) => h('div', { class: 'row' }, h('div', { class: 'grow' },
+    h('p', { class: 'en' }, x.word + '（' + x.yomi.join('・') + '） ', h('span', { class: 'badge', text: x.kind })), h('p', { text: x.imi }),
+    x.note ? h('p', { class: 'sub', text: '注意：' + x.note }) : null, markBtn(x, after)));
+  function list() {
+    const level = read().level, body = h('div');
+    const paint = () => {
+      const xs = KQ.marked(questions, extra, level);
+      body.replaceChildren(...(xs.length ? [h('p', { class: 'sub', text: xs.length + '問（新しい順）' }), btn('この言葉だけでクイズ', () => start('mark'), 'main wide'), h('div', { class: 'card list' }, ...xs.map((x) => row(x, paint)))]
+        : [h('div', { class: 'card' }, h('p', { text: 'ブックマークした言葉はまだありません。答えを見たあとに付けられます。' }))]), ...[lost()].filter(Boolean));
+    };
+    paint();
+    show('list', title(level + 'のブックマーク一覧'), body, btn('ホームへ', goHome, 'wide'));
+  }
+
   function home(stay) {
+    if (quiz && quiz.prize) { const rank = quiz.prize; quiz.prize = 0; medalDialog(quiz.level, rank, true); }
+    read();
+    const celebrate = grant(); /* 先にメダルを付けてから画面を描く */
     const y = window.scrollY, held = stay && document.activeElement && [document.activeElement.name, document.activeElement.value];
     const s = read(), t = KQ.totals(questions, s, s.level, s.kind), n = Math.min(KQ.SIZE, t.all);
     const num = (v, label) => h('div', {}, h('b', { text: String(v) }), h('span', { class: 'sub', text: label }));
     const done = (l, k) => { const x = KQ.totals(questions, s, l, k); return x.done + '／' + x.all; };
+    const marks = KQ.marked(questions, extra, s.level).length;
     let sure = false;
     const reset = btn('記録を消す', () => {
-      if (!sure) { sure = true; reset.textContent = 'もう一度押すと、' + s.level + 'の記録が消えます'; reset.classList.add('danger'); settle(); return; }
-      change((x) => { for (const q of questions) if (q.level === x.level) delete x.q[q.id]; });
+      if (!sure) { sure = true; reset.textContent = 'もう一度押すと、' + s.level + 'の記録・ブックマーク・メダルが消えます'; reset.classList.add('danger'); settle(); return; }
+      change((x, e) => KQ.reset(questions, x, e, x.level));
       home();
     }, 'wide');
     show('home',
@@ -286,10 +515,15 @@ button.danger{background:var(--ngbg);color:var(--ng)}
       h('div', { class: 'card' },
         radios('kind', '読みか書きか', KQ.KINDS, s.kind, (v) => [v === '読み' ? '頭の中で読む' : '頭の中か紙で書く'], (x, v) => { x.kind = v; }),
         btn('始める（' + n + '問）', () => start('new'), 'main wide')),
+      goals(s.level),
       h('div', { class: 'card nums' }, num(t.c + t.w, '答えた回数'), num(rate(t), '正解の割合'), num(t.miss, '復習に残る数')),
       h('div', { class: 'card' }, h('h2', { text: '間違えた言葉の復習' }),
         h('p', { class: 'sub', text: t.miss ? s.level + 'の' + s.kind + 'で間違えた言葉から、最大10問。正解すると復習から外れます。' : '間違えた言葉が、ここにたまります。今はありません。' }),
         h('button', { type: 'button', class: 'main wide', disabled: !t.miss, on: () => start('miss'), text: '復習を始める' })),
+      h('div', { class: 'card', id: 'marks' }, h('h2', { text: 'ブックマーク復習' }),
+        h('p', { class: 'sub', text: marks ? s.level + 'でブックマークした読み・書き ' + marks + '問から、最大10問。' : 'まだブックマークした言葉がありません。答えを見たあとに付けられます。' }),
+        h('button', { type: 'button', class: 'main wide', disabled: !marks, on: () => start('mark'), text: '復習を始める' }),
+        btn('ブックマーク一覧を見る', list, 'wide')),
       reset);
     if (stay) {
       quiet = 0;
@@ -297,13 +531,14 @@ button.danger{background:var(--ngbg);color:var(--ng)}
       const back = held && [...app.querySelectorAll('input')].find((i) => i.name === held[0] && i.value === held[1]);
       if (back) back.focus({ preventScroll: true });
     }
+    celebrate();
   }
 
   function start(mode, only) {
     const s = read();
-    const items = only ? KQ.shuffle(only) : mode === 'miss' ? KQ.pickMissed(questions, s, s.level, s.kind) : KQ.pick(questions, s, s.level, s.kind);
+    const items = only ? KQ.shuffle(only) : mode === 'mark' ? KQ.pickMarked(questions, extra, s.level) : mode === 'miss' ? KQ.pickMissed(questions, s, s.level, s.kind) : KQ.pick(questions, s, s.level, s.kind);
     if (!items.length) return home();
-    quiz = { name: s.level + '　' + s.kind + (mode === 'miss' ? '　復習' : ''), items, i: 0, results: [] };
+    quiz = { mode, level: s.level, prize: 0, name: s.level + (mode === 'mark' ? '　ブックマーク復習' : '　' + s.kind + (mode === 'miss' ? '　復習' : '')), items, i: 0, results: [] };
     ask();
   }
 
@@ -325,7 +560,8 @@ button.danger{background:var(--ngbg);color:var(--ng)}
   }
   const right = () => h('span', { class: 'sub', text: '正解 ' + quiz.results.filter((r) => r.ok).length });
   function record(x, ok) {
-    change((s) => KQ.mark(s, x.id, ok));
+    const time = Date.now();
+    change((s, e) => { quiz.prize = KQ.answer(questions, s, e, x, ok, quiz.mode !== 'new', time) || quiz.prize; });
     quiz.results.push({ item: x, ok });
   }
   function step() { if (quiz.i + 1 === quiz.items.length) result(); else { quiz.i++; ask(); } }
@@ -337,7 +573,7 @@ button.danger{background:var(--ngbg);color:var(--ng)}
     let judged = false;
     const judge = (ok) => { if (judged) return; judged = true; record(x, ok); step(); };
     const open = btn('答えを見る', () => {
-      const fb = h('div', { class: 'card fb plain' }, read ? null : h('div', { class: 'model', 'aria-hidden': 'true', text: x.answer }), ...about(x));
+      const fb = h('div', { class: 'card fb plain' }, read ? null : h('div', { class: 'model', 'aria-hidden': 'true', text: x.answer }), ...about(x), markBtn(x));
       live.append(...[fb, lost()].filter(Boolean));
       app.querySelector('.bar-bottom').remove();
       settle();
@@ -351,14 +587,13 @@ button.danger{background:var(--ngbg);color:var(--ng)}
   }
 
   function result() {
+    if (quiz.prize) { const rank = quiz.prize; quiz.prize = 0; return medalDialog(quiz.level, rank, true, result); }
     const ok = quiz.results.filter((r) => r.ok).length, n = quiz.results.length, bad = quiz.results.filter((r) => !r.ok).map((r) => r.item);
     show('result', title('結果'),
       h('div', { class: 'card score' }, h('b', { text: ok + '／' + n }), h('p', { text: ok === n ? '全問正解です。' : '間違えた言葉は、復習に入れました。' })), lost(),
       bad.length ? btn('間違えた' + bad.length + '問をもう一度', () => start('miss', bad), 'main wide') : null,
       btn('ホームへ', goHome, 'wide'),
-      bad.length ? h('div', { class: 'card list' }, h('h2', { text: '間違えた言葉' }), ...bad.map((x) => h('div', { class: 'row' },
-        h('div', { class: 'grow' }, h('p', { class: 'en', text: x.word + '（' + x.yomi.join('・') + '）' }), h('p', { text: x.imi }),
-          x.note ? h('p', { class: 'sub', text: '注意：' + x.note }) : null)))) : null);
+      bad.length ? h('div', { class: 'card list' }, h('h2', { text: '間違えた言葉' }), ...bad.map((x) => row(x))) : null);
   }
   if (history.state && history.state.kq) history.replaceState(null, '');
   home();
