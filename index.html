@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-WYg3hS65Jyj+1eSq/F1OxXlLg+27Q4lpVCFZYYafaH0='; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-l/foWftPCKj+0GHozUAqVOkBl60zr3vvYxZ8aoCDMaU='; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#eef1fb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#10142b" media="(prefers-color-scheme: dark)">
 <title>英語・漢字クイズ</title>
@@ -241,12 +241,13 @@ dialog::backdrop{background:#10142bad}
       return shuffle(out, rnd);
     }
 
-    /* 範囲に関係なく、級の全部から見た「残り」。まだ答えていない語。それが無ければ、まだ正解していない語 */
-    function rest(state) {
-      const fresh = items.filter((x) => { const s = stat(state, x.word); return !s.c && !s.w; });
-      return { fresh: fresh.length > 0, items: fresh.length ? fresh : items.filter((x) => !stat(state, x.word).c) };
+    /* 範囲（無ければ級の全部）の「残り」。まだ答えていない語。それが無ければ、まだ正解していない語 */
+    function rest(state, range) {
+      const all = range ? items.filter((x) => inRange(x, range)) : items;
+      const fresh = all.filter((x) => { const s = stat(state, x.word); return !s.c && !s.w; });
+      return { fresh: fresh.length > 0, items: fresh.length ? fresh : all.filter((x) => !stat(state, x.word).c) };
     }
-    const pickRest = (state, n, rnd) => shuffle(rest(state).items.slice(), rnd || Math.random).slice(0, n || 10);
+    const pickRest = (state, range, n, rnd) => shuffle(rest(state, range).items.slice(), rnd || Math.random).slice(0, n || 10);
 
     function pickMarked(state, n, rnd) {
       return shuffle(marked(state), rnd || Math.random).slice(0, n || 10);
@@ -914,11 +915,13 @@ dialog::backdrop{background:#10142bad}
     engine = engines[level];
     const t = engine.totals(store.state);
     const num = (v, label) => h('div', {}, h('b', { text: String(v) }), h('span', { class: 'sub', text: label }));
+    const restBox = h('div'), paintRest = () => restBox.replaceChildren(...restBtn(store.state.range));
+    paintRest();
     const ranges = h('fieldset', { class: 'ranges' }, h('legend', { text: '出題の範囲' }), h('p', { class: 'sub note', text: '数字は、1回以上正解した語／全部の語' }));
     for (const r of TQ.RANGES) {
       const p = engine.progress(r, store.state);
       const input = h('input', { type: 'radio', name: 'range', value: r, checked: store.state.range === r });
-      input.addEventListener('change', () => change((s) => { s.range = r; }));
+      input.addEventListener('change', () => { change((s) => { s.range = r; }); paintRest(); });
       ranges.append(h('label', {}, input, h('span', {}, h('i', { text: NAMES[r] }),
         h('small', { text: '正解 ' + p.done + '／' + p.all }), track(p.done, p.all))));
     }
@@ -930,7 +933,7 @@ dialog::backdrop{background:#10142bad}
       h('div', { class: 'card', id: 'offline-bad', hidden: true },
         h('p', { text: '電波なしで使う準備ができませんでした。電波のある所でもう一度試してください。' }), btn('もう一度準備する', prepare, 'wide')),
       sounds(),
-      h('div', { class: 'card' }, ranges, btn('ランダム出題（10問）', () => start('random'), 'main wide'), restBtn('残りの問題から')),
+      h('div', { class: 'card' }, ranges, btn('ランダム出題（10問）', () => start('random'), 'main wide'), restBox),
       goals(),
       h('div', { class: 'card nums' }, num(t.answers, '累計回答数'), num(t.answers ? t.rate + '%' : '—', '正答率'), num(t.marks, 'ブックマーク')),
       h('div', { class: 'card' }, h('h2', { text: 'ブックマーク復習' }),
@@ -948,21 +951,22 @@ dialog::backdrop{background:#10142bad}
     celebrate();
   }
 
-  /* 残りから出すボタン。範囲に関係なく、級の全部から。文は漢字の画面とそろえる */
-  function restBtn(text) {
-    const r = engine.rest(store.state), n = r.items.length;
-    return h('button', { type: 'button', class: 'main wide rest', disabled: !n, on: () => start('rest') },
-      h('span', { text: n ? text : '残りはありません' }),
-      h('small', { text: n ? 'あと' + n + '問（' + (r.fresh ? 'まだ答えていない' : 'まだ正解していない') + '）' : label(level) + 'は全部正解ずみ' }));
+  /* 残りから出すボタン。range は出題の範囲。null なら級の全部（ほかの範囲に残った語を見つける時） */
+  function restBtn(range, again) {
+    const r = engine.rest(store.state, range), n = r.items.length, all = engine.rest(store.state).items.length;
+    const main = (disabled, text, small) => h('button', { type: 'button', class: 'main wide rest', disabled, on: () => start('rest', range) }, h('span', { text }), h('small', { text: small }));
+    if (n) return [main(false, (range ? NAMES[range] + 'の' : '') + (again ? '残りをもう一度' : '残りから'), 'あと' + n + '問（' + (r.fresh ? 'まだ答えていない' : 'まだ正解していない') + '）')];
+    if (!all) return [main(true, '残りはありません', label(level) + 'は全部正解ずみ')];
+    return [main(true, 'この範囲の残りはありません', NAMES[range] + 'は全部正解ずみ'), btn('ほかの範囲の残りから（あと' + all + '問）', () => start('rest', null), 'wide other')];
   }
 
   /* ---- クイズ ---- */
   let quiz = null;
-  function start(mode) {
+  function start(mode, range) {
     read();
-    const items = mode === 'mark' ? engine.pickMarked(store.state) : mode === 'rest' ? engine.pickRest(store.state) : engine.pick(store.state.range, store.state);
+    const items = mode === 'mark' ? engine.pickMarked(store.state) : mode === 'rest' ? engine.pickRest(store.state, range) : engine.pick(store.state.range, store.state);
     if (!items.length) return home();
-    quiz = { mode, name: mode === 'mark' ? 'ブックマーク復習' : mode === 'rest' ? '残りの問題' : NAMES[store.state.range], items, i: 0, results: [] };
+    quiz = { mode, range, name: mode === 'mark' ? 'ブックマーク復習' : mode === 'rest' ? (range ? NAMES[range] : 'ほかの範囲') + 'の残り' : NAMES[store.state.range], items, i: 0, results: [] };
     ask();
   }
   const isMarked = (w) => store.state.marks.some((m) => m.word === w);
@@ -1077,7 +1081,7 @@ dialog::backdrop{background:#10142bad}
       h('div', { class: 'card score' }, h('p', { class: 'sub', text: label(level) + '　' + quiz.name }), h('p', {}, h('b', { text: String(c) }), ' / ' + n + '問'),
         h('p', { text: '正答率 ' + rate + '%' }), h('p', { text: word })),
       h('div', { class: 'card' }, h('h2', { text: '今回の単語' }), ...rs.map((r) => row(r.item, { ok: r.ok, after: paint }))),
-      quiz.mode === 'rest' ? restBtn('残りをもう一度') : btn(quiz.mode === 'random' ? 'もう10問' : 'もう一度復習', () => start(quiz.mode), 'main wide'), again, btn('ホームへ', goHome, 'wide'));
+      ...quiz.mode === 'rest' ? restBtn(quiz.range, true) : [btn(quiz.mode === 'random' ? 'もう10問' : 'もう一度復習', () => start(quiz.mode), 'main wide')], again, btn('ホームへ', goHome, 'wide'));
   }
 
   /* ---- コピー ---- */

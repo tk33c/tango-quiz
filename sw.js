@@ -1,7 +1,7 @@
 /* 電波なしで開くための控え。版の名前は build.py が中身から決める。
    控えの置き場は同じホスト全体で共通なので、名前に自分のフォルダを入れ、ほかのフォルダの物には触らない。 */
 const PREFIX = 'tango-quiz:' + new URL(self.registration.scope).pathname + ':';
-const CACHE = PREFIX + 'f93ba2bdf0f6';
+const CACHE = PREFIX + '9c2f530ba945';
 const PAGES = ['./index.html', './kanji/index.html']; /* 英語と漢字。版がずれないよう、いつも一緒に控える */
 const EXTRA = ['./manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 const full = (p) => new URL(p, self.registration.scope).href;
