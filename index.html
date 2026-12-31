@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-l/foWftPCKj+0GHozUAqVOkBl60zr3vvYxZ8aoCDMaU='; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-t6+A1L0H0OsCvX4f5hWKrwiSiitiiYfrZB6NkKTSdlw='; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#eef1fb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#10142b" media="(prefers-color-scheme: dark)">
 <title>英語・漢字クイズ</title>
@@ -131,7 +131,8 @@ dialog::backdrop{background:#10142bad}
   const MAX_UNKNOWN = 1000;
 
   const isIdiom = (x) => x.set === '熟語';
-  const inRange = (x, r) => (r === '単語' ? !isIdiom(x) : x.set === r);
+  /* 「全体」は級の全部。中の値は、前からの記録に入っている「単語」のまま変えない */
+  const inRange = (x, r) => (r === '単語' || x.set === r);
 
   function shuffle(a, rnd) {
     for (let i = a.length - 1; i > 0; i--) {
@@ -651,7 +652,7 @@ dialog::backdrop{background:#10142bad}
   const label = (name) => DATA.names[name] || name;
   /* 続けて並べる時は、頭の言葉を最初の1つだけに付ける */
   const labels = (names) => names.map((n, i) => { const head = (x) => label(x).slice(0, -x.length); return i && head(n) === head(names[i - 1]) ? n : label(n); }).join('・');
-  const NAMES = { 単語: '単語（全部）', 基本: '基本', 中心: '標準', 熟語: '熟語' };
+  const NAMES = { 単語: '全体', 基本: '基本', 中心: '標準', 熟語: '熟語' };
 
 
   /* 5級だけ、難しい漢字をかなで見せる。データと四択の判定は漢字のまま。長い言葉が先 */
