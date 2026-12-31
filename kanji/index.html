@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-RhycC7WxcZA+Hx2pZE/Cj41R2Ev2YJN6ymNybNarhIY='; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-cOjCZLgOCBa/2qaUjWASF+4TxSvUdZJZImz408s4IL8='; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#eef1fb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#10142b" media="(prefers-color-scheme: dark)">
 <title>英語・漢字クイズ</title>
@@ -161,12 +161,29 @@ dialog::backdrop{background:#10142bad}
     return (groups.get(items).get(level + '/' + kind) || []).slice();
   }
 
-  /* まだの問題 → 間違えたままの問題 → 正解した問題 の順。まだの問題が無ければ、1回も正解していない問題がいちばん先 */
+  /* 英語（src/core.js の pick）と同じ決まり。まだの問題が先で、苦手（間違いが正解以上）を3問まで混ぜる。足りない分は、前に解いた問題から。
+     まだの問題が無ければ、1回も正解していない問題が先で、残りは正解した問題からも選ぶ */
   function pick(items, s, level, kind, rnd = Math.random) {
-    const all = inRange(items, level, kind), none = all.every((x) => { const r = stat(s, x.id); return r.c + r.w > 0; });
-    const rank = (x) => { const r = stat(s, x.id); return r.c + r.w === 0 || (none && !r.c) ? 0 : r.miss ? 1 : 2; };
-    const list = shuffle(all, rnd).sort((a, b) => rank(a) - rank(b));
-    return shuffle(list.slice(0, SIZE), rnd);
+    const all = inRange(items, level, kind), left = [], seen = [], weak = [];
+    for (const x of all) {
+      const r = stat(s, x.id);
+      if (!r.c && !r.w) left.push(x);
+      else { seen.push(x); if (r.w && r.w >= r.c) weak.push(x); }
+    }
+    const weighted = (list, n) => list.map((x) => { const r = stat(s, x.id); return [Math.log(1 - rnd()) / ((1 + 2 * r.w) / (1 + r.c)), x]; })
+      .sort((a, b) => b[0] - a[0]).slice(0, n).map((p) => p[1]);
+    let out;
+    if (left.length) {
+      out = weighted(weak, 3);
+      out = out.concat(shuffle(left, rnd).slice(0, SIZE - out.length));
+      for (const pool of [seen.filter((x) => !weak.includes(x)), weak]) {
+        if (out.length < SIZE) out = out.concat(weighted(pool.filter((x) => !out.includes(x)), SIZE - out.length));
+      }
+    } else {
+      out = weighted(seen.filter((x) => !stat(s, x.id).c), SIZE);
+      if (out.length < SIZE) out = out.concat(weighted(seen.filter((x) => stat(s, x.id).c), SIZE - out.length));
+    }
+    return shuffle(out, rnd);
   }
   /* 級と、読み・書きごとの「残り」。まだ答えていない問題。それが無ければ、まだ正解していない問題 */
   function rest(items, s, level, kind) {
@@ -529,7 +546,7 @@ dialog::backdrop{background:#10142bad}
     paint();
     return b;
   }
-  const row = (x, after) => h('div', { class: 'row' }, h('div', { class: 'grow' },
+  const row = (x, after, ok) => h('div', { class: 'row' }, ok === undefined ? null : h('span', { class: 'j ' + (ok ? 'ok' : 'ng'), role: 'img', 'aria-label': ok ? '正解' : '不正解', text: ok ? '✓' : '×' }), h('div', { class: 'grow' },
     h('p', { class: 'en' }, x.word + '（' + x.yomi.join('・') + '） ', h('span', { class: 'badge', text: x.kind })), h('p', { text: x.imi }),
     x.note ? h('p', { class: 'sub', text: '注意：' + x.note }) : null, markBtn(x, after)));
   function list() {
@@ -648,12 +665,17 @@ dialog::backdrop{background:#10142bad}
   function result() {
     if (quiz.prize) { const rank = quiz.prize; quiz.prize = 0; return medalDialog(quiz.level, rank, true, result); }
     const ok = quiz.results.filter((r) => r.ok).length, n = quiz.results.length, bad = quiz.results.filter((r) => !r.ok).map((r) => r.item);
+    /* 英語と同じ。正解した問題にもここで印を付けられて、すぐもう一度解ける */
+    const again = btn('', () => start('mark'), 'wide');
+    const paint = () => { const m = KQ.marked(questions, extra, quiz.level).length; again.hidden = quiz.mode === 'mark' || !m; again.textContent = 'ブックマークをもう一度（' + m + '問）'; };
+    paint();
     show('result', title('結果'),
       h('div', { class: 'card score' }, h('b', { text: ok + '／' + n }), h('p', { text: ok === n ? '全問正解です。' : '間違えた言葉は、「もう一度」に入れました。' })), lost(),
       bad.length ? btn('間違えた' + bad.length + '問をもう一度', () => start('miss', bad), 'main wide') : null,
-      quiz.mode === 'rest' ? restBtn('残りをもう一度', quiz.level, quiz.kind) : null,
+      quiz.mode === 'rest' ? restBtn('残りをもう一度', quiz.level, quiz.kind) : quiz.mode === 'mark' ? btn('もう一度', () => start('mark'), 'main wide') : btn('もう' + KQ.SIZE + '問', () => start('new'), 'main wide'),
+      again,
       btn('ホームへ', goHome, 'wide'),
-      bad.length ? h('div', { class: 'card list' }, h('h2', { text: '間違えた言葉' }), ...bad.map((x) => row(x))) : null);
+      h('div', { class: 'card list' }, h('h2', { text: '今回の問題' }), ...quiz.results.map((r) => row(r.item, paint, r.ok))));
   }
   if (history.state && history.state.kq) history.replaceState(null, '');
   home();
